@@ -1,0 +1,16 @@
+# private journal data: synced pages, rendered images, database, feedback
+data/
+*.rm
+*.svg
+*.png
+*.db
+
+# secrets
+.env
+
+# python
+.venv/
+__pycache__/
+
+# macOS folder metadata
+.DS_Store
