@@ -61,8 +61,13 @@ def sync_notebook() -> str:
     return notebook_id
 
 
-if __name__ == "__main__":
+# a function, not bare code under __main__, so the journal command can run the same thing
+def main() -> None:
     synced_id = sync_notebook()
     page_count = len(list((DATA_DIR / synced_id).glob("*.rm")))
     print(f"Synced notebook {synced_id} to {DATA_DIR}")
     print(f"{page_count} page files")
+
+
+if __name__ == "__main__":
+    main()

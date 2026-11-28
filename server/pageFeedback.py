@@ -1,7 +1,9 @@
 """Step 5: send each new or changed page to Claude and save its feedback under data/feedback/."""
 
 import base64
+import shutil
 import sys
+import textwrap
 from pathlib import Path
 
 import anthropic
@@ -10,6 +12,7 @@ from dotenv import load_dotenv
 
 from pageOrder import find_local_notebook_id
 from pageTracker import mark_processed, open_database, pages_to_process
+from processingIndicator import processing_indicator
 from renderPages import render_page
 from sync import DATA_DIR
 
@@ -78,20 +81,39 @@ def feedback_text(response: BetaMessage) -> str:
     return "".join(block.text for block in response.content if block.type == "text").strip()
 
 
-if __name__ == "__main__":
+def print_feedback(feedback_path: Path) -> None:
+    # wrap to the terminal width so long paragraphs do not break in the middle of a word
+    width = min(shutil.get_terminal_size().columns, 88)
+    print()
+    for line in feedback_path.read_text().splitlines():
+        print(textwrap.fill(line, width))
+    print()
+
+
+# page_limit caps how many pages are sent this run, for a cheap first test
+def main(page_limit: int | None = None) -> None:
     load_dotenv(ENV_PATH)
     api_client = anthropic.Anthropic()
-    # optional first argument caps how many pages are sent this run, for a cheap first test
-    page_limit = int(sys.argv[1]) if len(sys.argv) > 1 else None
     local_id = find_local_notebook_id()
     database = open_database()
     FEEDBACK_DIR.mkdir(exist_ok=True)
-    for page_number, page in pages_to_process(database, local_id)[:page_limit]:
-        reply = request_feedback(api_client, render_page(local_id, page["id"]), page_number)
+    waiting = pages_to_process(database, local_id)[:page_limit]
+    if not waiting:
+        print("No new or changed pages.")
+    for page_number, page in waiting:
+        # render before the indicator starts, so anything the renderer prints does not land on its line
+        png_path = render_page(local_id, page["id"])
+        with processing_indicator(f"Processing page {page_number}"):
+            reply = request_feedback(api_client, png_path, page_number)
         # the short id keeps files apart if page numbers shift after a page is inserted
         feedback_path = FEEDBACK_DIR / f"page-{page_number:02d}-{page['id'][:8]}.md"
         feedback_path.write_text(f"# Page {page_number}\n\n{feedback_text(reply)}\n")
         # mark only once the feedback is on disk, so a failed page is retried next run
         mark_processed(database, local_id, page["id"])
-        print(f"{page_number:>2}  {feedback_path}  ({reply.usage.input_tokens} tokens in, {reply.usage.output_tokens} out)")
+        print_feedback(feedback_path)
+        print(f"Saved {feedback_path}  ({reply.usage.input_tokens} tokens in, {reply.usage.output_tokens} out)")
     database.close()
+
+
+if __name__ == "__main__":
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else None)
