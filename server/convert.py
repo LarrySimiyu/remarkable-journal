@@ -16,6 +16,7 @@ def convert_page(rm_path: Path) -> Path:
         tree_to_svg(tree, out)
     return svg_path
 
+# convert the svg to a png next to it
 def svg_to_png(svg_path: Path) -> Path:
     png_path = svg_path.with_suffix(".png")
     doc = pymupdf.open(svg_path)

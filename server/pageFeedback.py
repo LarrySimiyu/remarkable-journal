@@ -16,11 +16,8 @@ from processingIndicator import processing_indicator
 from renderPages import render_page
 from sync import DATA_DIR, JOURNAL_NOTEBOOK
 
-# one place to swap the model
 MODEL = "claude-opus-5-5"
-# under data/ so feedback is never committed
 FEEDBACK_DIR = DATA_DIR / "feedback"
-# the API key lives in .env at the repo root, which git ignores
 ENV_PATH = DATA_DIR.parent / ".env"
 
 SYSTEM_PROMPT = """You are reading one handwritten page from someone's private journal and writing back to them about it.
@@ -40,17 +37,14 @@ They should finish reading with something worth thinking about or doing. Keep it
 Do not transcribe the page. If part of it is unreadable, work from what you can read and say briefly which part you could not make out instead of guessing. If the whole page is blank or unreadable, say so in one sentence."""
 
 
-# the prompt and the message are passed in, so the planner sends its page through this same call
+# send one page image to Claude with the given prompt and return the reply
 def request_feedback(client: anthropic.Anthropic, png_path: Path, system_prompt: str, user_text: str) -> BetaMessage:
     image_data = base64.standard_b64encode(png_path.read_bytes()).decode("utf-8")
     try:
         return client.beta.messages.create(
             model=MODEL,
-            # leaves room for the model's thinking as well as the short reply
             max_tokens=16000,
-            # reading handwriting well matters more here than speed
             output_config={"effort": "high"},
-            # if a safety filter declines the page, the API retries it on a fallback model
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
             system=system_prompt,
@@ -74,16 +68,15 @@ def request_feedback(client: anthropic.Anthropic, png_path: Path, system_prompt:
         sys.exit("Could not reach the API. Check the internet connection and run again.")
 
 
+# return the reply's text, or stop if the reply was refused or cut off
 def feedback_text(response: BetaMessage) -> str:
-    # anything other than end_turn means the reply was refused or cut off, so it must not be saved
     if response.stop_reason != "end_turn":
         sys.exit(f"Claude stopped early ({response.stop_reason}). Page not saved, it will be retried next run.")
-    # the reply also holds thinking blocks, only the text blocks are the feedback
     return "".join(block.text for block in response.content if block.type == "text").strip()
 
 
+# print a saved file wrapped to the terminal width
 def print_feedback(feedback_path: Path) -> None:
-    # wrap to the terminal width so long paragraphs do not break in the middle of a word
     width = min(shutil.get_terminal_size().columns, 88)
     print()
     for line in feedback_path.read_text().splitlines():
@@ -91,7 +84,7 @@ def print_feedback(feedback_path: Path) -> None:
     print()
 
 
-# page_limit caps how many pages are sent this run, for a cheap first test
+# get and save feedback for each new or changed journal page, up to page_limit
 def main(page_limit: int | None = None) -> None:
     load_dotenv(ENV_PATH)
     api_client = anthropic.Anthropic()
@@ -102,14 +95,11 @@ def main(page_limit: int | None = None) -> None:
     if not waiting:
         print("No new or changed journal pages.")
     for page_number, page in waiting:
-        # render before the indicator starts, so anything the renderer prints does not land on its line
         png_path = render_page(local_id, page["id"])
         with processing_indicator(f"Processing page {page_number}"):
             reply = request_feedback(api_client, png_path, SYSTEM_PROMPT, f"This is page {page_number} of my journal.")
-        # the short id keeps files apart if page numbers shift after a page is inserted
         feedback_path = FEEDBACK_DIR / f"page-{page_number:02d}-{page['id'][:8]}.md"
         feedback_path.write_text(f"# Page {page_number}\n\n{feedback_text(reply)}\n")
-        # mark only once the feedback is on disk, so a failed page is retried next run
         mark_processed(database, local_id, page["id"])
         print_feedback(feedback_path)
         print(f"Saved {feedback_path}  ({reply.usage.input_tokens} tokens in, {reply.usage.output_tokens} out)")

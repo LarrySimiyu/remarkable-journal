@@ -19,17 +19,16 @@ class Page(TypedDict):
     modifed: str
 
 
+# return the notebook's live pages in their real order
 def ordered_pages(notebook_id: str) -> list[Page]:
     content = json.loads((DATA_DIR / f"{notebook_id}.content").read_text())
     pages: list[Page] = content["cPages"]["pages"]
-    # the tablet keeps deleted pages in this list with a "deleted" flag, so drop them
     live_pages = [page for page in pages if "deleted" not in page]
-    # idx.value is a text sort key ("ba", "bb"), not a number, so compare it as a plain string
     return sorted(live_pages, key=lambda page: page["idx"]["value"])
 
 
+# find a synced notebook's id in data/ by its name
 def find_local_notebook_id(notebook_name: str) -> str:
-    # data/ holds more than one notebook now, so match the name saved in each synced .metadata file
     matches = [
         metadata_path.stem
         for metadata_path in DATA_DIR.glob("*.metadata")
@@ -41,9 +40,7 @@ def find_local_notebook_id(notebook_name: str) -> str:
 
 
 if __name__ == "__main__":
-    # a name on the command line lists that notebook, with no name it lists the journal
     chosen_name = sys.argv[1] if len(sys.argv) > 1 else JOURNAL_NOTEBOOK
     for page_number, page in enumerate(ordered_pages(find_local_notebook_id(chosen_name)), start=1):
-        # the tablet stores the time as milliseconds in a string
         modified = datetime.fromtimestamp(int(page["modifed"]) / 1000)
         print(f"{page_number:>2}  {page['id']}  {modified:%Y-%m-%d %H:%M}")

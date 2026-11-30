@@ -12,11 +12,51 @@ journal
 
 It copies your journal and planner to the Mac, sends any new or edited journal pages to Claude, and prints the feedback. Then it reads the newest planner page and lists every task that is not crossed out, X'd or checked. Pages that haven't changed are not sent again; for the planner, the saved list is shown instead. Each page sent costs a few cents. The journal and the planner run independently: if one fails, its error is shown and the other still runs. If the planner can't be copied off the tablet, the last saved list is shown with a note that it may be out of date.
 
+It also texts the result to your phone through the Mac's Messages app: one message for each journal page read in that run, and one with the newest planner list, which is sent every time whether it changed or not. For this, Messages on the Mac must be signed in to iMessage, and `.env` needs your number:
+
+```
+JOURNAL_TEXT_TO=+15551234567
+```
+
+To skip the texts, run `journal --no-text`. To send a test text, run `server/.venv/bin/python server/textMessage.py`.
+
 To reread saved feedback (no tablet needed):
 
 ```
 journal read      # latest page
 journal read 5    # page 5
+```
+
+## Run it by itself each morning
+
+Leave the tablet plugged in and awake (turn off auto sleep in the tablet's settings). The Mac wakes itself at 8:00, and between 8:00 and 10:00 it looks for the tablet every 5 minutes. The first time the tablet answers, it runs `journal` once and saves what was printed to `data/scheduledRuns/`. A run that fails is tried again at the next check, up to 3 times a day.
+
+It then texts the result the same way `journal` does. If part of the run still failed on the last try, a final message says which part.
+
+Install the schedule once, and again after changing the window in `server/scheduledRun.py`:
+
+```
+server/.venv/bin/python server/installSchedule.py
+```
+
+To run it right now, ignoring the window and whether today's run already happened:
+
+```
+server/.venv/bin/python server/scheduledRun.py --force
+```
+
+macOS gives the schedule its own permissions (the Desktop folder, controlling Messages), separate from the terminal's. So after installing, force one run through the schedule itself while you are at the Mac, and allow anything macOS asks for:
+
+```
+touch data/scheduledRuns/forceNext
+launchctl kickstart gui/$(id -u)/local.remarkableJournal.scheduledRun
+```
+
+Each check writes one line to `~/Library/Logs/remarkableJournal.log`. To remove the schedule:
+
+```
+launchctl bootout gui/$(id -u)/local.remarkableJournal.scheduledRun
+rm ~/Library/LaunchAgents/local.remarkableJournal.scheduledRun.plist
 ```
 
 ## How it works
