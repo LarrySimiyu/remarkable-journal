@@ -1,6 +1,6 @@
 # reMarkable Journal
 
-Reads a handwritten journal off a reMarkable tablet and gets feedback on each page from Claude, written like a caring friend.
+Reads a handwritten journal off a reMarkable tablet and gets feedback on each page from Claude, written like a caring friend. It also reads the newest page of a daily planner notebook and lists the tasks that are not done, ready to copy onto the next day.
 
 ## Use
 
@@ -10,7 +10,7 @@ Plug the tablet in by USB, wake it, and run:
 journal
 ```
 
-It copies your notebook to the Mac, sends any new or edited pages to Claude, and prints the feedback. Pages that haven't changed are skipped. Each page sent costs a few cents.
+It copies your journal and planner to the Mac, sends any new or edited journal pages to Claude, and prints the feedback. Then it reads the newest planner page and lists every task that is not crossed out, X'd or checked. Pages that haven't changed are not sent again; for the planner, the saved list is shown instead. Each page sent costs a few cents. The journal and the planner run independently: if one fails, its error is shown and the other still runs. If the planner can't be copied off the tablet, the last saved list is shown with a note that it may be out of date.
 
 To reread saved feedback (no tablet needed):
 
@@ -26,8 +26,9 @@ journal read 5    # page 5
 3. **Track** (`pageTracker.py`): finds pages that are new or changed since last time.
 4. **Render** (`renderPages.py`, `convert.py`): turns each of those pages into an image.
 5. **Feedback** (`pageFeedback.py`): sends the image to Claude and saves the reply.
+6. **Planner** (`plannerTasks.py`): sends the newest planner page to Claude and saves the list of tasks that are not done.
 
-Everything private (pages, images, feedback, the database) stays in `data/`, which git ignores. Feedback files are in `data/feedback/`.
+Everything private (pages, images, feedback, the database) stays in `data/`, which git ignores. Feedback files are in `data/feedback/`, planner lists in `data/planner/`.
 
 ## Setup (once)
 
@@ -46,7 +47,7 @@ Needs Python 3.12 or newer. Run these from the project folder.
    ```
    ANTHROPIC_API_KEY=your-key-here
    ```
-4. Set `NOTEBOOK_NAME` in `server/sync.py` to your notebook's name.
+4. Set `JOURNAL_NOTEBOOK` and `PLANNER_NOTEBOOK` in `server/sync.py` to your notebooks' names.
 5. Create the `journal` command:
    ```
    cat > ~/.local/bin/journal <<EOF

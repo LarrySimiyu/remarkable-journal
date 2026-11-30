@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 
 from pageOrder import Page, find_local_notebook_id, ordered_pages
-from sync import DATA_DIR
+from sync import DATA_DIR, JOURNAL_NOTEBOOK
 
 # lives under data/ so the database is never committed
 DB_PATH = DATA_DIR / "journal.db"
@@ -35,6 +35,12 @@ def pages_to_process(connection: sqlite3.Connection, notebook_id: str) -> list[t
     ]
 
 
+def is_processed(connection: sqlite3.Connection, notebook_id: str, page_id: str) -> bool:
+    # checks a single page, for when only that page matters and hashing the whole notebook would be wasted work
+    saved = connection.execute("SELECT content_hash FROM processed_pages WHERE page_id = ?", (page_id,)).fetchone()
+    return saved is not None and saved[0] == page_hash(notebook_id, page_id)
+
+
 def mark_processed(connection: sqlite3.Connection, notebook_id: str, page_id: str) -> None:
     # upsert: a changed page replaces its old hash instead of failing on the duplicate id
     connection.execute(
@@ -46,7 +52,7 @@ def mark_processed(connection: sqlite3.Connection, notebook_id: str, page_id: st
 
 
 if __name__ == "__main__":
-    local_id = find_local_notebook_id()
+    local_id = find_local_notebook_id(JOURNAL_NOTEBOOK)
     database = open_database()
     waiting = pages_to_process(database, local_id)
     database.close()

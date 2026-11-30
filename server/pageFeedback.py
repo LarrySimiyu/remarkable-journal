@@ -14,7 +14,7 @@ from pageOrder import find_local_notebook_id
 from pageTracker import mark_processed, open_database, pages_to_process
 from processingIndicator import processing_indicator
 from renderPages import render_page
-from sync import DATA_DIR
+from sync import DATA_DIR, JOURNAL_NOTEBOOK
 
 # one place to swap the model
 MODEL = "claude-opus-5-5"
@@ -40,7 +40,8 @@ They should finish reading with something worth thinking about or doing. Keep it
 Do not transcribe the page. If part of it is unreadable, work from what you can read and say briefly which part you could not make out instead of guessing. If the whole page is blank or unreadable, say so in one sentence."""
 
 
-def request_feedback(client: anthropic.Anthropic, png_path: Path, page_number: int) -> BetaMessage:
+# the prompt and the message are passed in, so the planner sends its page through this same call
+def request_feedback(client: anthropic.Anthropic, png_path: Path, system_prompt: str, user_text: str) -> BetaMessage:
     image_data = base64.standard_b64encode(png_path.read_bytes()).decode("utf-8")
     try:
         return client.beta.messages.create(
@@ -52,13 +53,13 @@ def request_feedback(client: anthropic.Anthropic, png_path: Path, page_number: i
             # if a safety filter declines the page, the API retries it on a fallback model
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
-            system=SYSTEM_PROMPT,
+            system=system_prompt,
             messages=[
                 {
                     "role": "user",
                     "content": [
                         {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": image_data}},
-                        {"type": "text", "text": f"This is page {page_number} of my journal."},
+                        {"type": "text", "text": user_text},
                     ],
                 }
             ],
@@ -94,17 +95,17 @@ def print_feedback(feedback_path: Path) -> None:
 def main(page_limit: int | None = None) -> None:
     load_dotenv(ENV_PATH)
     api_client = anthropic.Anthropic()
-    local_id = find_local_notebook_id()
+    local_id = find_local_notebook_id(JOURNAL_NOTEBOOK)
     database = open_database()
     FEEDBACK_DIR.mkdir(exist_ok=True)
     waiting = pages_to_process(database, local_id)[:page_limit]
     if not waiting:
-        print("No new or changed pages.")
+        print("No new or changed journal pages.")
     for page_number, page in waiting:
         # render before the indicator starts, so anything the renderer prints does not land on its line
         png_path = render_page(local_id, page["id"])
         with processing_indicator(f"Processing page {page_number}"):
-            reply = request_feedback(api_client, png_path, page_number)
+            reply = request_feedback(api_client, png_path, SYSTEM_PROMPT, f"This is page {page_number} of my journal.")
         # the short id keeps files apart if page numbers shift after a page is inserted
         feedback_path = FEEDBACK_DIR / f"page-{page_number:02d}-{page['id'][:8]}.md"
         feedback_path.write_text(f"# Page {page_number}\n\n{feedback_text(reply)}\n")
